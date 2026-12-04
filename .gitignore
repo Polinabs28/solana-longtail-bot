@@ -1,0 +1,6 @@
+.env
+bot.log
+__pycache__/
+*.pyc
+alerts_state.json
+alerts_state.json.tmp
