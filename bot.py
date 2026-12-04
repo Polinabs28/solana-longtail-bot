@@ -60,6 +60,10 @@ ALERT_MIN_VOLUME_SPIKE = 2.0
 ALERT_MIN_1H_CHANGE_PCT = 15.0
 MAX_ALERTS_PER_SCAN = 3
 
+# ---- Lightweight HTTP health-check server (Render Web Service) ----
+HEALTH_HOST = "0.0.0.0"
+HEALTH_PATH = "/"
+
 # Majors, wrapped assets, liquid staking tokens and stablecoins to remove
 EXCLUDED_SYMBOLS = {
     # majors / wrapped / liquid staking
@@ -128,6 +132,78 @@ def _to_float(value):
         return float(str(value).replace(",", "").replace("$", "").strip())
     except (TypeError, ValueError):
         return None
+
+
+def _health_port():
+    """Resolve the HTTP health-check port, preferring the PORT env var."""
+    raw = os.getenv("PORT", "8080")
+    try:
+        port = int(str(raw).strip())
+    except (TypeError, ValueError):
+        print(f"WARNING: invalid PORT={raw!r}; falling back to 8080")
+        return 8080
+    if not 0 < port < 65536:
+        print(f"WARNING: PORT={port} is out of range; falling back to 8080")
+        return 8080
+    return port
+
+
+async def _handle_health_request(reader, writer):
+    """Serve a minimal HTTP/1.1 response for Render health checks."""
+    try:
+        request_line = await asyncio.wait_for(reader.readline(), timeout=5)
+        if not request_line:
+            return
+        while True:
+            header = await asyncio.wait_for(reader.readline(), timeout=5)
+            if not header or header in (b"\r\n", b"\n"):
+                break
+
+        parts = request_line.decode("latin-1").split()
+        method = parts[0].upper() if parts else ""
+        path = parts[1].split("?", 1)[0] if len(parts) > 1 else "/"
+
+        if method in ("GET", "HEAD") and path == HEALTH_PATH:
+            status, body = "200 OK", b"OK"
+        else:
+            status, body = "404 Not Found", b"Not Found"
+
+        payload = b"" if method == "HEAD" else body
+        response = (
+            f"HTTP/1.1 {status}\r\n"
+            "Content-Type: text/plain; charset=utf-8\r\n"
+            f"Content-Length: {len(body)}\r\n"
+            "Connection: close\r\n\r\n"
+        ).encode("ascii") + payload
+        writer.write(response)
+        await writer.drain()
+    except (asyncio.TimeoutError, ConnectionError):
+        pass
+    except Exception as exc:
+        print(f"Health request error: {str(exc)[:120]}")
+    finally:
+        try:
+            writer.close()
+            await writer.wait_closed()
+        except Exception:
+            pass
+
+
+async def _start_health_server():
+    """Start the lightweight health-check server on 0.0.0.0:$PORT."""
+    port = _health_port()
+    try:
+        server = await asyncio.start_server(
+            _handle_health_request, HEALTH_HOST, port
+        )
+    except Exception as exc:
+        print(
+            f"WARNING: could not start health server on "
+            f"{HEALTH_HOST}:{port}: {str(exc)[:160]}"
+        )
+        return None
+    print(f"Health check listening on http://{HEALTH_HOST}:{port}{HEALTH_PATH}")
+    return server
 
 
 def _load_alerts_state():
@@ -1519,10 +1595,19 @@ async def _alert_loop(application):
 
 
 async def post_init(application):
+    application.bot_data["health_server"] = await _start_health_server()
     application.bot_data["alert_task"] = asyncio.create_task(_alert_loop(application))
 
 
 async def post_shutdown(application):
+    server = application.bot_data.pop("health_server", None)
+    if server is not None:
+        server.close()
+        try:
+            await server.wait_closed()
+        except Exception as exc:
+            print(f"Health server shutdown error: {str(exc)[:120]}")
+
     task = application.bot_data.pop("alert_task", None)
     if task is None:
         return

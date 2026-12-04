@@ -284,6 +284,7 @@ COINGECKO_API_KEY=your_coingecko_api_key_here
 OPENCODE_API_KEY=your_ai_provider_api_key_here
 OPENCODE_BASE_URL=https://openrouter.ai
 OPENCODE_MODEL=deepseek/deepseek-chat
+PORT=8080
 ```
 
 Use your own values. The placeholders above are not real credentials.
@@ -314,6 +315,24 @@ Start a chat with [@SolanaLongTailAIBot](https://t.me/SolanaLongTailAIBot) and s
 
 ---
 
+## Deploy on Render (Web Service)
+
+The bot uses Telegram long polling, so it needs no public webhook. Render's Web Service tier still expects an HTTP port, so `bot.py` starts a lightweight health-check server alongside the Telegram poller and the 15-minute alert loop.
+
+| Setting | Value |
+| --- | --- |
+| Environment | Python 3 |
+| Build command | `pip install -r requirements.txt` |
+| Start command | `python -u bot.py` |
+| Health check path | `/` |
+
+- The health server listens on `0.0.0.0` and reads `PORT` from the environment, defaulting to `8080`.
+- `GET /` returns `200 OK` with the body `OK`; `HEAD /` is also supported, and other paths return `404`.
+- Add the environment variables from the Configuration Reference in the Render dashboard. Never commit `.env`.
+- The health server and alert loop are started in `post_init` and shut down cleanly in `post_shutdown`.
+
+---
+
 ## Configuration Reference
 
 | Variable | Required | Default | Purpose |
@@ -323,6 +342,7 @@ Start a chat with [@SolanaLongTailAIBot](https://t.me/SolanaLongTailAIBot) and s
 | `OPENCODE_API_KEY` | Yes | None | API key for the OpenAI-compatible AI provider. |
 | `OPENCODE_BASE_URL` | No | `https://llm.sufy.com/v1` | Base URL for the OpenAI-compatible endpoint. |
 | `OPENCODE_MODEL` | No | `deepseek-chat` | Primary AI model name. |
+| `PORT` | No | `8080` | HTTP port for the built-in health-check server. Render sets this automatically. |
 
 If `OPENCODE_BASE_URL` contains `openrouter.ai`, the bot automatically appends `/api/v1` when needed.
 
