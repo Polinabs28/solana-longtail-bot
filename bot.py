@@ -36,10 +36,19 @@ AI_BASE_URL = os.getenv("OPENCODE_BASE_URL", "https://llm.sufy.com/v1").rstrip("
 # OpenRouter's OpenAI-compatible API lives under /api/v1
 if "openrouter.ai" in AI_BASE_URL and not AI_BASE_URL.endswith("/api/v1"):
     AI_BASE_URL += "/api/v1"
-AI_MODEL = os.getenv("OPENCODE_MODEL", "deepseek-chat")
+AI_MODEL = os.getenv("OPENCODE_MODEL", "meta-llama/llama-3.3-70b-instruct:free")
 
 # Fallback models tried in order if the primary model is unavailable
-AI_MODEL_FALLBACKS = list(dict.fromkeys([AI_MODEL, "deepseek/deepseek-chat"]))
+AI_MODEL_FALLBACKS = list(
+    dict.fromkeys(
+        [
+            AI_MODEL,
+            "meta-llama/llama-3.3-70b-instruct:free",
+            "google/gemma-2-9b-it:free",
+            "qwen/qwen-2.5-72b-instruct:free",
+        ]
+    )
+)
 
 client = OpenAI(api_key=AI_API_KEY, base_url=AI_BASE_URL)
 
@@ -752,7 +761,7 @@ def calculate_risk(token):
     }
 
 
-def _run_ai(prompt, max_tokens=1200, temperature=0.4):
+def _run_ai(prompt, max_tokens=500, temperature=0.4):
     last_error = None
     for model_name in AI_MODEL_FALLBACKS:
         try:
@@ -834,7 +843,7 @@ def analyze_with_ai(benchmarks, tokens):
         "Write concise plain text only (no markdown symbols like ** or #). Keep under 1800 characters.\n\n"
         f"LONG-TAIL SOLANA TOKENS:\n{compact}"
     )
-    return _run_ai(prompt, max_tokens=1200, temperature=0.4)
+    return _run_ai(prompt, max_tokens=500, temperature=0.4)
 
 
 def analyze_token_risk(token, deep=False):
